@@ -97,6 +97,8 @@ Subo este correo por si se perdió entre tantos mensajes.
 
 La oferta sigue en pie: copia digital del libro sin costo y sin compromiso, y si deciden recomendarlo con su link de afiliado se quedan con el 70% de cada venta.
 
+Si ya alcanzaron a verlo y les sirvió, les agradecería muchísimo una reseña corta en Amazon: https://www.amazon.com/dp/B0HSMCZG7G (también existe en inglés: https://www.amazon.com/dp/B0HSMX1YZ6). Ayuda bastante a que más gente lo encuentre.
+
 Si prefieren que no les vuelva a escribir sobre esto, díganme y no hay problema.
 
 José Galvis

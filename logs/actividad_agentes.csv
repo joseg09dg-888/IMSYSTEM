@@ -1233,3 +1233,4 @@ timestamp,agente,tipo,nombre,empresa,email,nicho,ciudad,asunto,palabras,status,i
 2026-11-24T11:53:53.345530,Mateo,FOLLOW-UP,,Clínica Odontológica Smartdent,contacto@smartdent.cl,odontologos,Santiago,algo que noté en Clínica Odontológica Smartdent,90,ENVIADO,C:\Users\JOSÉ\Projects\IMSYSTEM\reports\informe_clínica_odontológica_20261124_1153.html
 2026-11-24T11:56:03.957733,Mateo,FOLLOW-UP,,Ecos Salud,contacto@ecossalud.cl,odontologos,Santiago,algo que noté en Ecos Salud,54,ENVIADO,C:\Users\JOSÉ\Projects\IMSYSTEM\reports\informe_ecos_salud_20261124_1154.html
 2026-11-24T11:59:34.595709,Mateo,FOLLOW-UP,,Clínica Dental DEN Barcelona,info@clinicasden.com,odontologos,Barcelona,algo que noté en Clínica Dental DEN,63,ENVIADO,C:\Users\JOSÉ\Projects\IMSYSTEM\reports\informe_clínica_dental_den_b_20261124_1159.html
+2026-12-02T14:12:15.457231,Jose,FOLLOW-UP,,Grupo AR,hola@gar.do,manager_musical,Dominican Republic,Propuesta para Grupo AR,147,ENVIADO,
