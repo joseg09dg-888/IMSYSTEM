@@ -27,7 +27,44 @@ from session_memory import MemoriaAgentes         # noqa: E402
 BASE = Path(__file__).parent.parent
 MUSICA = BASE / "data" / "MAESTRO_leads_musica.csv"
 ENVIADOS = BASE / "data" / "libro_enviados.csv"
+LOCKFILE = BASE / "logs" / "libro_campana.lock"
 _FALLOS = 0
+
+
+def _pid_vivo(pid):
+    """Chequeo de PID compatible con Windows (os.kill(pid, 0) no sirve ahi)."""
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"],
+                              capture_output=True, text=True, timeout=5)
+        return str(pid) in out.stdout
+    except Exception:
+        return True  # si no se puede verificar, mejor asumir que sigue vivo
+
+
+def _tomar_lock():
+    """Evita que dos corridas de este script manden a la vez y se pisen el
+    uno al otro en libro_enviados.csv (bug real 2026-12-02: dos instancias
+    simultaneas -> algunas empresas recibieron el mensaje duplicado)."""
+    import os
+    if LOCKFILE.exists():
+        try:
+            pid_viejo, ts = LOCKFILE.read_text().strip().split("|")
+            edad_min = (time.time() - float(ts)) / 60
+            if edad_min < 180 and _pid_vivo(int(pid_viejo)):
+                print(f"[libro] ya hay otra corrida activa (PID {pid_viejo}, {edad_min:.0f} min) — salgo sin mandar nada")
+                sys.exit(1)
+        except Exception:
+            pass  # lock viejo/corrupto, lo sobreescribimos
+    LOCKFILE.parent.mkdir(parents=True, exist_ok=True)
+    LOCKFILE.write_text(f"{os.getpid()}|{time.time()}")
+
+
+def _soltar_lock():
+    try:
+        LOCKFILE.unlink(missing_ok=True)
+    except Exception:
+        pass
 DIAS_SEGUIMIENTO = 6
 EXCLUIR_NOMBRE = ("tienda", "store", "vinyl", "vinilo", "almacén", "almacen", "teatro", "discotienda",
                   "hidental", "vion music", "kapital music")
@@ -264,6 +301,16 @@ def main():
     global CUENTA_ENVIO
     CUENTA_ENVIO = args.cuenta
 
+    if not args.dry_run:
+        _tomar_lock()
+    try:
+        _main_body(args)
+    finally:
+        if not args.dry_run:
+            _soltar_lock()
+
+
+def _main_body(args):
     enviados = _leer_enviados()
     hechos = 0
 
