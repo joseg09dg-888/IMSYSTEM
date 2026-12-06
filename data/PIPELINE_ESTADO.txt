@@ -1,6 +1,6 @@
-ESTADO DEL EMBUDO - 2026-12-05 09:44
+ESTADO DEL EMBUDO - 2026-12-06 08:41
 
-NUEVO (sin contactar, en base) : 1713
+NUEVO (sin contactar, en base) : 1891
 FRIO   (esperando seguimiento) : 386
 TIBIO  (abrieron el correo)    : 0
 CALIENTE (respondieron)        : 2   <- ver logs/RESPUESTAS.txt
