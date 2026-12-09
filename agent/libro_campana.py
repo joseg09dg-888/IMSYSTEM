@@ -299,6 +299,10 @@ def main():
     ap.add_argument("--incluir-baja", action="store_true", help="incluir contactos de confianza baja")
     ap.add_argument("--a-contactados", action="store_true",
                     help="tambien a quienes ya recibieron otro correo del sistema")
+    ap.add_argument("--max-seguimiento", type=int, default=2,
+                    help="tope de seguimientos por corrida (bug real 2026-12: sin este tope, el paso "
+                         "de seguimiento se comia todo el --max y nunca se llegaba a contactar leads "
+                         "nuevos — una semana entera sin un solo contacto nuevo real).")
     args = ap.parse_args()
     global CUENTA_ENVIO
     CUENTA_ENVIO = args.cuenta
@@ -317,11 +321,17 @@ def _main_body(args):
     hechos = 0
 
     # 1) seguimiento unico a quien no respondio en DIAS_SEGUIMIENTO dias
+    # Tope propio (--max-seguimiento, default 2) para que esto NUNCA se coma
+    # todo el --max — si no, con suficientes contactos viejos rotando por su
+    # ventana de 6 dias, este paso solo puede agotar el cupo diario entero y
+    # el pipeline nunca llega a contactar a nadie nuevo (confirmado real:
+    # 2026-12-03 a 2026-12-09, cero contactos nuevos, solo seguimientos).
+    hechos_seguimiento = 0
     if enviados and not args.dry_run:
         resp = _respondieron()
         limite = datetime.now() - timedelta(days=DIAS_SEGUIMIENTO)
         for r in enviados:
-            if hechos >= args.max:
+            if hechos >= args.max or hechos_seguimiento >= args.max_seguimiento:
                 break
             if r["seguimiento"] == "si" or r["email"] in resp or datetime.fromisoformat(r["fecha"]) > limite:
                 continue
@@ -332,6 +342,7 @@ def _main_body(args):
             if ok:
                 r["seguimiento"] = "si"
                 hechos += 1
+                hechos_seguimiento += 1
                 print(f"[libro] seguimiento -> {r['email']}")
                 time.sleep(random.uniform(60, 120))
         _guardar_enviados(enviados)
