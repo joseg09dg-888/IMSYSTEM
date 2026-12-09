@@ -290,7 +290,7 @@ def paso_enviar(agente: str, csv_path: Path, max_por_sesion: int = 40):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--linea", choices=["mateo", "jose", "ambas"], default="ambas")
+    p.add_argument("--linea", choices=["mateo", "jose", "ambas"], default="jose")  # solo IM Music (decision Jose 2026-12-09)
     p.add_argument("--solo-buscar", action="store_true",
                    help="Solo busca leads nuevos, no envia nada (para revisar antes).")
     p.add_argument("--combos", type=int, default=N_COMBOS_POR_CORRIDA,
