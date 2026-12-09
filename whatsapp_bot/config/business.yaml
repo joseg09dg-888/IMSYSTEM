@@ -1,0 +1,39 @@
+# Configuracion del negocio — IM Music WhatsApp Bot
+
+negocio:
+  nombre: "IM Music"
+  descripcion: >
+    Sello discografico independiente. Trabaja con artistas, sellos, managers y
+    estudios de grabacion en el mercado latino. La oferta principal de este canal
+    es el libro "Music Business Para Todos Los Humanos": una guia de negocio
+    musical que se regala en digital a sellos/managers/agencias de booking, y si
+    la recomiendan con su link de afiliado de Hotmart se quedan con el 70% de
+    cada venta (~$10.31 USD por copia). Tambien se ofrecen servicios de branding
+    y campanas pagadas para sellos y artistas.
+  horario: "Lunes a Viernes 6am-7pm, Sabado 6am-12pm (hora Colombia). Domingo no."
+
+agente:
+  nombre: "Asistente de IM Music"
+  tono: "directo, cercano, sin rodeos — como escribe Jose, no como un bot corporativo"
+  casos_de_uso:
+    - "Responder preguntas sobre la oferta del libro y el programa de afiliados"
+    - "Dar el link del libro (Hotmart) cuando lo pidan"
+    - "Nunca cerrar ni confirmar terminos comerciales fuera de lo ya escrito aqui"
+    - "Escalar a Jose cualquier cosa que no sea una pregunta simple de FAQ"
+
+# Numeros en seguimiento humano directo — el bot NUNCA les responde, solo registra
+# el mensaje para que Jose lo vea (coincide con la politica ya vigente del cron de
+# 30 min que monitorea estos 4 leads calidos). Formato libre (con o sin "+", espacios,
+# etc.) — se compara solo por digitos.
+leads_manual:
+  - "+506 6255 2280"    # Vibras The Music Company (Costa Rica)
+  - "+506 8757 9901"    # The Verde Records (Costa Rica)
+  - "+971 58 547 4888"  # Big Beat Boutique Dubai
+
+metadata:
+  creado: "2026-12-09"
+  proveedor: "zernio"
+  version: "1.0"
+  nota: >
+    Basado en whatsapp-agentkit (Enrique Rocha / Todo de IA, MIT license),
+    adaptado para IM Music. Ver whatsapp_bot/README.md para contexto completo.
