@@ -74,7 +74,7 @@ class ProveedorZernio(ProveedorWhatsApp):
     # dashboard (Connections) -- si mañana se conecta otra, agregarla aqui es
     # la UNICA linea que hay que tocar, enviar_mensaje() ya es generico (solo
     # necesita conversation_id + account_id, Zernio resuelve el canal solo).
-    PLATAFORMAS_SOPORTADAS = ("whatsapp", "instagram", "facebook")
+    PLATAFORMAS_SOPORTADAS = ("whatsapp", "instagram", "facebook", "tiktok")
 
     async def parsear_webhook(self, request: Request) -> list[MensajeEntrante]:
         """

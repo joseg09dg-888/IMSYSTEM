@@ -118,7 +118,7 @@ async def reporte_leads():
     }
 
 
-_ICONO_CANAL = {"whatsapp": "💬", "instagram": "📸", "messenger": "✉️"}
+_ICONO_CANAL = {"whatsapp": "💬", "instagram": "📸", "messenger": "✉️", "tiktok": "🎵", "facebook": "✉️"}
 
 
 @app.get("/pipeline", response_class=HTMLResponse)
