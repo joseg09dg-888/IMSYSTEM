@@ -242,10 +242,9 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
 
         logger.info(f"Mensaje por {msg.canal} de {msg.telefono}: {msg.texto}")
 
-        # La lista de leads_manual y el cruce contra las campañas reales de musica
-        # son por NUMERO DE TELEFONO -- solo tienen sentido para WhatsApp. En
-        # Messenger/Instagram no hay (todavia) una base de PSIDs conocidos, asi
-        # que ahi el unico filtro es el juicio del propio prompt (no_musica).
+        # La lista de leads_manual es por NUMERO DE TELEFONO -- solo tiene
+        # sentido para WhatsApp. En Messenger/Instagram no hay (todavia) una
+        # base de PSIDs en seguimiento manual.
         es_whatsapp = msg.canal == "whatsapp"
 
         if es_whatsapp and es_lead_manual(msg.telefono):
@@ -268,22 +267,23 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
             await guardar_mensaje(clave, "user", msg.texto)
             continue
 
-        # Primera linea de defensa (solo WhatsApp, ver arriba): si el numero NO
-        # esta en ninguna lista real de leads de musica (MAESTRO de musica,
-        # whatsapp_enviados de la campaña), no es alguien a quien el bot deba
-        # venderle nada. Se manda UN mensaje fijo de redireccion (sin pasar por
-        # Claude) y se apaga para siempre con ese numero.
+        # IMPORTANTE (2026-12-11, correccion de Jose): este numero/cuenta YA NO
+        # se bloquea solo por no estar en la lista de contactos conocidos de la
+        # campaña. Antes eso bloqueaba tambien a los leads NUEVOS que llegan de
+        # anuncios (Meta Ads / Click-to-WhatsApp / Instagram) -- esos, por
+        # definicion, nunca van a estar en una lista de gente ya contactada
+        # antes. Si alguien que no es de musica escribe por error (un abogado,
+        # otro negocio), el prompt mismo lo detecta por el CONTENIDO del
+        # mensaje y responde con la redireccion neutral + se clasifica
+        # no_musica para no insistirle despues (ver prompts.yaml). Es menos
+        # estricto que antes, pero dejar pasar una vez a alguien fuera de tema
+        # cuesta mucho menos que ignorar a todo lead real que llega de un
+        # anuncio pagado.
         if es_whatsapp and not es_contacto_conocido_musica(msg.telefono):
-            logger.warning(
-                f"🔇 {msg.telefono} no esta en ninguna lista de leads de musica — "
-                "fuera de alcance, se manda redireccion fija y se apaga el bot para este numero."
+            logger.info(
+                f"ℹ {msg.telefono} no esta en las listas de campaña conocidas — "
+                "probablemente un lead nuevo (anuncio, boca a boca, etc.). Sigue al cerebro igual."
             )
-            await guardar_mensaje(clave, "user", msg.texto)
-            enviado = await proveedor.enviar_mensaje(msg.telefono, MENSAJE_FUERA_DE_ALCANCE, msg.contexto)
-            if enviado:
-                await guardar_mensaje(clave, "assistant", MENSAJE_FUERA_DE_ALCANCE)
-            await actualizar_clasificacion(clave, "no_musica")
-            continue
 
         tareas.add_task(procesar_mensaje, msg, clave)
         encolados += 1
