@@ -16,17 +16,21 @@ from fastapi import Request
 
 @dataclass
 class MensajeEntrante:
-    """Mensaje normalizado: el mismo formato sin importar el proveedor."""
+    """Mensaje normalizado: el mismo formato sin importar el proveedor NI el canal."""
 
-    telefono: str            # Numero del remitente, solo digitos, sin "+"
+    telefono: str            # Identificador del remitente: telefono (WhatsApp) o
+                              # PSID/IGSID (Messenger/Instagram) -- el nombre se quedo
+                              # por compatibilidad, pero es "id de conversacion" en general
     texto: str               # Contenido del mensaje
     mensaje_id: str          # Id del mensaje en la plataforma
     es_propio: bool          # True si lo mando el agente (se ignora)
+    canal: str = "whatsapp"  # "whatsapp" | "messenger" | "instagram"
     contexto: dict = field(default_factory=dict)
     # "contexto" lleva lo que cada proveedor necesita para poder responder:
     #   evento_id       -> id unico del evento, para no procesar dos veces lo mismo
     #   conversation_id -> Zernio: en que conversacion hay que responder
     #   account_id      -> Zernio: que cuenta de WhatsApp recibio el mensaje
+    #   page_id         -> Meta (messenger/instagram): que pagina/cuenta recibio el mensaje
 
 
 class ProveedorWhatsApp(ABC):

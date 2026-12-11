@@ -12,6 +12,7 @@ registrado, y se loguea bien fuerte para que no pase desapercibido.
 """
 
 import asyncio
+import html
 import logging
 import os
 from collections import defaultdict
@@ -19,7 +20,7 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from agent.brain import generar_respuesta, obtener_mensaje_error
 from agent.memory import (
@@ -29,6 +30,7 @@ from agent.memory import (
     liberar_evento,
     limpiar_eventos_viejos,
     listar_leads_por_clasificacion,
+    listar_pipeline,
     marcar_evento_procesado,
     obtener_clasificacion,
     obtener_historial,
@@ -116,6 +118,80 @@ async def reporte_leads():
     }
 
 
+_ICONO_CANAL = {"whatsapp": "💬", "instagram": "📸", "messenger": "✉️"}
+
+
+@app.get("/pipeline", response_class=HTMLResponse)
+async def pipeline_crm():
+    """
+    Tablero tipo CRM (Kanban) nativo del sistema: frio -> medio -> cliente, con
+    no_musica aparte. Una sola pantalla, sin cuenta externa ni app aparte --
+    lee directo de la misma base de datos que usa el agente.
+    """
+    datos = await listar_pipeline()
+    columnas = [
+        ("frio", "Frío", "#64748b"),
+        ("medio", "Interesado", "#d97706"),
+        ("cliente", "Listo para cerrar", "#16a34a"),
+        ("no_musica", "Fuera de alcance", "#9ca3af"),
+    ]
+
+    def _tarjeta(c: dict) -> str:
+        # SEGURIDAD: c["ultimo_mensaje"] y c["id"] vienen del texto/id que mando el
+        # lead por WhatsApp/Instagram/Messenger -- osea de un desconocido en
+        # internet, no de nosotros. Sin escapar, alguien podria mandar
+        # "<script>...</script>" como mensaje y ejecutar JS en el navegador de
+        # Jose la proxima vez que abra /pipeline (XSS almacenado). html.escape()
+        # en TODO lo que venga de fuera, sin excepciones, aunque hoy parezca
+        # "solo un numero de telefono".
+        icono = _ICONO_CANAL.get(c["canal"], "💬")
+        canal_seguro = html.escape(c["canal"])
+        id_seguro = html.escape(c["id"])
+        mensaje_seguro = html.escape(c["ultimo_mensaje"]) if c["ultimo_mensaje"] else "(sin mensajes)"
+        quien = "Lead" if c["ultimo_rol"] == "user" else "Bot"
+        return f"""
+        <div class="card">
+          <div class="card-top"><span>{icono} {canal_seguro}</span><span class="id">{id_seguro}</span></div>
+          <div class="msg"><b>{quien}:</b> {mensaje_seguro}</div>
+          <div class="ts">{html.escape(c['actualizado_en'][:16].replace('T', ' '))}</div>
+        </div>"""
+
+    columnas_html = ""
+    for clave, titulo, color in columnas:
+        tarjetas = datos.get(clave, [])
+        columnas_html += f"""
+        <div class="col">
+          <div class="col-head" style="border-color:{color}">
+            <span>{titulo}</span><span class="count">{len(tarjetas)}</span>
+          </div>
+          <div class="col-body">{''.join(_tarjeta(c) for c in tarjetas) or '<div class="vacio">Sin leads aqui</div>'}</div>
+        </div>"""
+
+    return f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>IM Music — Pipeline</title>
+<meta http-equiv="refresh" content="30">
+<style>
+  body {{ font-family: system-ui, sans-serif; background:#0f172a; color:#e2e8f0; margin:0; padding:24px; }}
+  h1 {{ font-size:18px; font-weight:600; margin:0 0 16px; }}
+  .board {{ display:flex; gap:16px; overflow-x:auto; }}
+  .col {{ background:#1e293b; border-radius:10px; min-width:260px; flex:1; max-height:85vh; display:flex; flex-direction:column; }}
+  .col-head {{ display:flex; justify-content:space-between; padding:10px 14px; border-top:3px solid; font-weight:600; font-size:14px; }}
+  .count {{ opacity:.6; }}
+  .col-body {{ padding:8px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }}
+  .card {{ background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; font-size:13px; }}
+  .card-top {{ display:flex; justify-content:space-between; opacity:.7; margin-bottom:4px; }}
+  .id {{ font-family:monospace; font-size:11px; }}
+  .msg {{ line-height:1.4; }}
+  .ts {{ opacity:.4; font-size:11px; margin-top:6px; }}
+  .vacio {{ opacity:.4; font-size:12px; padding:12px; text-align:center; }}
+</style></head>
+<body>
+  <h1>IM Music — Pipeline (actualiza solo cada 30s)</h1>
+  <div class="board">{columnas_html}</div>
+</body></html>"""
+
+
 @app.get("/webhook")
 async def webhook_verificacion(request: Request):
     if proveedor is None:
@@ -156,78 +232,93 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
             logger.info(f"Evento repetido, se ignora: {evento_id}")
             continue
 
-        logger.info(f"Mensaje de {msg.telefono}: {msg.texto}")
+        # Clave compuesta canal+id: un PSID de Instagram y un numero de WhatsApp
+        # viven en espacios de id distintos, pero por las dudas nunca se mezclan
+        # el historial ni la clasificacion de dos canales distintos.
+        clave = f"{msg.canal}:{msg.telefono}"
+        # El proveedor necesita saber el canal para responder por el sitio correcto
+        # (WhatsApp vs Messenger vs Instagram usan endpoints distintos de Meta).
+        msg.contexto["canal"] = msg.canal
 
-        if es_lead_manual(msg.telefono):
+        logger.info(f"Mensaje por {msg.canal} de {msg.telefono}: {msg.texto}")
+
+        # La lista de leads_manual y el cruce contra las campañas reales de musica
+        # son por NUMERO DE TELEFONO -- solo tienen sentido para WhatsApp. En
+        # Messenger/Instagram no hay (todavia) una base de PSIDs conocidos, asi
+        # que ahi el unico filtro es el juicio del propio prompt (no_musica).
+        es_whatsapp = msg.canal == "whatsapp"
+
+        if es_whatsapp and es_lead_manual(msg.telefono):
             # Lead en seguimiento humano directo: se guarda el mensaje para que quede
             # registro, pero el bot NUNCA le contesta. Decide Jose.
             logger.warning(
                 f"⚠ {msg.telefono} esta en leads_manual (config/business.yaml) — "
                 "se registra el mensaje pero el bot NO responde."
             )
-            await guardar_mensaje(msg.telefono, "user", msg.texto)
+            await guardar_mensaje(clave, "user", msg.texto)
             continue
 
-        # Numero ya identificado antes como "no es un lead de musica" (abogados,
-        # otros negocios de Jose mezclados en el mismo WhatsApp): el bot ya le
-        # mando UN mensaje de redireccion la primera vez y a partir de ahi se
-        # apaga solo para ese numero — no vuelve a insistir ni a venderle nada.
-        clasif_previa = await obtener_clasificacion(msg.telefono)
+        # Numero/cuenta ya identificado antes como "no es un lead de musica"
+        # (abogados, otros negocios de Jose, o cualquier cuenta fuera de tema en
+        # Instagram/Messenger): el bot ya mando UN mensaje de redireccion la
+        # primera vez y a partir de ahi se apaga solo — no vuelve a insistir.
+        clasif_previa = await obtener_clasificacion(clave)
         if clasif_previa == "no_musica":
-            logger.info(f"🔇 {msg.telefono} marcado no_musica — se registra, el bot no responde mas.")
-            await guardar_mensaje(msg.telefono, "user", msg.texto)
+            logger.info(f"🔇 {clave} marcado no_musica — se registra, el bot no responde mas.")
+            await guardar_mensaje(clave, "user", msg.texto)
             continue
 
-        # Primera linea de defensa, antes de gastar ni una llamada a Claude: si el
-        # numero NO esta en ninguna lista real de leads de musica (MAESTRO de
-        # musica, whatsapp_enviados de la campaña), no es alguien a quien el bot
-        # deba venderle nada — puede ser un abogado, otro negocio de Jose, o
-        # cualquier contacto fuera de la campaña. Se manda UN mensaje fijo de
-        # redireccion (sin pasar por Claude) y se apaga para siempre con ese numero.
-        if not es_contacto_conocido_musica(msg.telefono):
+        # Primera linea de defensa (solo WhatsApp, ver arriba): si el numero NO
+        # esta en ninguna lista real de leads de musica (MAESTRO de musica,
+        # whatsapp_enviados de la campaña), no es alguien a quien el bot deba
+        # venderle nada. Se manda UN mensaje fijo de redireccion (sin pasar por
+        # Claude) y se apaga para siempre con ese numero.
+        if es_whatsapp and not es_contacto_conocido_musica(msg.telefono):
             logger.warning(
                 f"🔇 {msg.telefono} no esta en ninguna lista de leads de musica — "
                 "fuera de alcance, se manda redireccion fija y se apaga el bot para este numero."
             )
-            await guardar_mensaje(msg.telefono, "user", msg.texto)
+            await guardar_mensaje(clave, "user", msg.texto)
             enviado = await proveedor.enviar_mensaje(msg.telefono, MENSAJE_FUERA_DE_ALCANCE, msg.contexto)
             if enviado:
-                await guardar_mensaje(msg.telefono, "assistant", MENSAJE_FUERA_DE_ALCANCE)
-            await actualizar_clasificacion(msg.telefono, "no_musica")
+                await guardar_mensaje(clave, "assistant", MENSAJE_FUERA_DE_ALCANCE)
+            await actualizar_clasificacion(clave, "no_musica")
             continue
 
-        tareas.add_task(procesar_mensaje, msg)
+        tareas.add_task(procesar_mensaje, msg, clave)
         encolados += 1
 
     return {"status": "ok", "encolados": encolados}
 
 
-async def procesar_mensaje(msg: MensajeEntrante):
+async def procesar_mensaje(msg: MensajeEntrante, clave: str):
     """Genera la respuesta y la manda de vuelta. Corre fuera del ciclo del webhook."""
     evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
 
-    async with _candados[msg.telefono]:
+    async with _candados[clave]:
         try:
-            historial = await obtener_historial(msg.telefono)
+            historial = await obtener_historial(clave)
             respuesta, es_respuesta_real, clasificacion = await generar_respuesta(msg.texto, historial)
 
+            # msg.telefono es el id de destino real (numero o PSID/IGSID); msg.contexto
+            # ya trae "canal" para que el proveedor sepa por donde responder.
             enviado = await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto)
 
             if not enviado:
-                logger.error(f"No se pudo enviar la respuesta a {msg.telefono}; se libera el evento")
+                logger.error(f"No se pudo enviar la respuesta a {clave}; se libera el evento")
                 await liberar_evento(evento_id)
                 return
 
             if es_respuesta_real:
-                await guardar_mensaje(msg.telefono, "user", msg.texto)
-                await guardar_mensaje(msg.telefono, "assistant", respuesta)
+                await guardar_mensaje(clave, "user", msg.texto)
+                await guardar_mensaje(clave, "assistant", respuesta)
                 if clasificacion:
-                    await actualizar_clasificacion(msg.telefono, clasificacion)
+                    await actualizar_clasificacion(clave, clasificacion)
 
-            logger.info(f"Respuesta enviada a {msg.telefono}: {respuesta}")
+            logger.info(f"Respuesta enviada a {clave}: {respuesta}")
 
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"Error procesando el mensaje de {msg.telefono}: {e}")
+            logger.exception(f"Error procesando el mensaje de {clave}: {e}")
             await liberar_evento(evento_id)
             try:
                 await proveedor.enviar_mensaje(msg.telefono, obtener_mensaje_error(), msg.contexto)

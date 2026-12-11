@@ -118,6 +118,42 @@ async def listar_leads_por_clasificacion() -> dict:
     return agrupado
 
 
+async def listar_pipeline() -> dict:
+    """
+    Igual que listar_leads_por_clasificacion, pero con el ultimo mensaje de cada
+    conversacion — es el dato que alimenta el tablero tipo CRM en /pipeline.
+    """
+    async with async_session() as session:
+        leads = list((await session.execute(select(EstadoLead))).scalars().all())
+
+        agrupado: dict = {"frio": [], "medio": [], "cliente": [], "no_musica": []}
+        for lead in leads:
+            ultimo = (
+                await session.execute(
+                    select(Mensaje)
+                    .where(Mensaje.telefono == lead.telefono)
+                    .order_by(Mensaje.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+
+            canal, _, identificador = lead.telefono.partition(":")
+            agrupado.setdefault(lead.clasificacion, []).append(
+                {
+                    "id": identificador or lead.telefono,
+                    "canal": canal or "whatsapp",
+                    "ultimo_mensaje": (ultimo.content[:140] if ultimo else ""),
+                    "ultimo_rol": (ultimo.role if ultimo else ""),
+                    "actualizado_en": lead.actualizado_en.isoformat() if lead.actualizado_en else "",
+                }
+            )
+
+        for col in agrupado.values():
+            col.sort(key=lambda c: c["actualizado_en"], reverse=True)
+
+        return agrupado
+
+
 async def marcar_evento_procesado(evento_id: str) -> bool:
     if not evento_id:
         return True
