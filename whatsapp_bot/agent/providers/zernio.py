@@ -69,8 +69,24 @@ class ProveedorZernio(ProveedorWhatsApp):
             return False
         return True
 
+    # Plataformas que de verdad atiende el agente. Zernio tambien puede traer
+    # TikTok, YouTube, X, LinkedIn, iMessage, etc. segun lo que se conecte en su
+    # dashboard (Connections) -- si mañana se conecta otra, agregarla aqui es
+    # la UNICA linea que hay que tocar, enviar_mensaje() ya es generico (solo
+    # necesita conversation_id + account_id, Zernio resuelve el canal solo).
+    PLATAFORMAS_SOPORTADAS = ("whatsapp", "instagram", "facebook")
+
     async def parsear_webhook(self, request: Request) -> list[MensajeEntrante]:
-        """Normaliza el evento message.received de Zernio."""
+        """
+        Normaliza el evento message.received de Zernio -- de CUALQUIERA de las
+        plataformas conectadas en su dashboard, no solo WhatsApp.
+
+        Bug real corregido (2026-12-11): esta funcion descartaba todo lo que no
+        fuera exactamente platform=="whatsapp", asi que aunque Zernio ya tenia
+        Instagram/Facebook conectados y mandando webhooks, el agente los tiraba
+        a la basura silenciosamente -- cero mensajes de esos canales llegaban
+        nunca al cerebro (Claude), por mas que estuvieran conectados de verdad.
+        """
         payload = await request.json()
 
         evento = payload.get("event")
@@ -79,22 +95,34 @@ class ProveedorZernio(ProveedorWhatsApp):
             return []
 
         mensaje = payload.get("message") or {}
-        if mensaje.get("platform") != "whatsapp":
+        plataforma = (mensaje.get("platform") or "").lower()
+        if plataforma not in self.PLATAFORMAS_SOPORTADAS:
+            logger.info(
+                f"Mensaje de plataforma '{plataforma}' -- no esta en PLATAFORMAS_SOPORTADAS "
+                f"{self.PLATAFORMAS_SOPORTADAS}, se ignora (agregarla ahi si ya esta conectada en Zernio)."
+            )
             return []
 
         remitente = mensaje.get("sender") or {}
-        telefono = (remitente.get("phoneNumber") or "").lstrip("+")
-        if not telefono:
-            telefono = remitente.get("businessScopedUserId") or remitente.get("id") or ""
+        # phoneNumber solo aplica a WhatsApp; Instagram/Facebook usan un id de
+        # usuario (businessScopedUserId / id / username) como identificador.
+        identificador = (
+            (remitente.get("phoneNumber") or "").lstrip("+")
+            or remitente.get("businessScopedUserId")
+            or remitente.get("username")
+            or remitente.get("id")
+            or ""
+        )
 
         cuenta = payload.get("account") or {}
 
         return [
             MensajeEntrante(
-                telefono=telefono,
+                telefono=identificador,
                 texto=mensaje.get("text") or "",
                 mensaje_id=mensaje.get("platformMessageId") or mensaje.get("id") or "",
                 es_propio=mensaje.get("direction") != "incoming",
+                canal=plataforma,
                 contexto={
                     "evento_id": payload.get("id", ""),
                     "conversation_id": mensaje.get("conversationId", ""),
